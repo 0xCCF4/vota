@@ -55,8 +55,10 @@ impl Exit {
                 "Usage error: from clap (unknown or conflicting flags such as --csv with \
                  --json, a bad --choice-mode, --submission-mode or --status value), no Admin \
                  Token, no URL, a refused URL, \
-                 an unreadable --token-file, --description-file, --body, --voters or \
-                 --ca-cert, a --body that is not JSON, --voter-reference more than once on \
+                 an unreadable --token-file, --description-file, --body, --voters, \
+                 --ca-cert, --client-cert or --client-key, a --client-cert without \
+                 --client-key (or the reverse) or a pair without a PEM certificate and \
+                 key, a --body that is not JSON, --voter-reference more than once on \
                  edit, --qr when creating many Ballots, a date flag that is neither a \
                  timestamp nor a relative date (or a + with nothing to be relative to), or \
                  delete without a terminal and without --yes. Nothing was sent."

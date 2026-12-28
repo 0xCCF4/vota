@@ -304,13 +304,15 @@ These flags may come before or after the verb.
 | | `VOTA_ADMIN_TOKEN` | The Admin Token, used when neither `--token` nor `--token-file` is given. |
 | `--timeout <DURATION>` | | Give up on a request after this long ([humantime](https://docs.rs/humantime/latest/humantime/fn.parse_duration.html), e.g. `10s`, `2m`). Default `30s`. |
 | `--ca-cert <PEM>` | | Also trust the CA certificates in this PEM file, on top of the system's root certificates (e.g. for a private CA). |
+| `--client-cert <PEM>` | `VOTA_CLIENT_CERT` | Present this TLS client certificate, followed by any intermediate certificates, when the server or a proxy in front of it asks for one (mutual TLS). Needs `--client-key`. |
+| `--client-key <PEM>` | `VOTA_CLIENT_KEY` | The private key of `--client-cert` (PEM: PKCS#8, SEC1 or PKCS#1). Needs `--client-cert`. Never printed, not even in an error. |
 | `--insecure` | | Don't verify the server's TLS certificate, and print a warning on stderr. **Unsafe**: anyone on the way can read the Admin Token. |
 | `--allow-http` | | Allow `http://` to a host other than loopback. **Unsafe**: the Admin Token travels in clear text. |
 | `--json` | | Print the server's JSON answer instead of the readable output (`tally`: its own JSON; see [Output](#output)). |
 
 The Admin Token is taken from `--token`, else `--token-file`, else `VOTA_ADMIN_TOKEN`. It is never printed, and the client logs nothing (`RUST_LOG` has no effect on it). The server commands don't warn about `VOTA_URL` and `VOTA_ADMIN_TOKEN`, so both may stay set in an admin's shell (see [Environment variables](configuration.md#environment-variables)).
 
-The URL must be absolute. `https://` is always allowed. `http://` is allowed to a loopback host (`localhost`, `127.0.0.0/8`, `::1`), and to any other host only with `--allow-http`. Any other scheme, or none, is refused; the client doesn't guess one. The TLS certificate is checked against the system's root certificates (rustls, no OpenSSL), plus those of `--ca-cert`. For an `http://` URL no TLS is used, and no CA store is needed.
+The URL must be absolute. `https://` is always allowed. `http://` is allowed to a loopback host (`localhost`, `127.0.0.0/8`, `::1`), and to any other host only with `--allow-http`. Any other scheme, or none, is refused; the client doesn't guess one. The TLS certificate is checked against the system's root certificates (rustls, no OpenSSL), plus those of `--ca-cert`. `--client-cert` and `--client-key` are read and checked for every URL, but only a TLS connection presents them. For an `http://` URL no TLS is used, and no CA store is needed.
 
 Each command sends exactly one request (`delete` in a terminal sends two: see below; `tally` sends the `GET /admin/ballots` of `list`), with `User-Agent: vota/<version>`. Redirects are never followed: a `3xx` is an error naming its `Location` (exit 1), which usually means `--url` lacks the sub-path or uses `http` where the proxy redirects to `https`. Nothing is retried.
 
@@ -873,7 +875,7 @@ Warning: --insecure: the server's TLS certificate is not verified; anyone on the
 | Code | When |
 | ---- | ---- |
 | `0` | Success. |
-| `2` | Usage error: from clap (unknown or conflicting flags such as `--csv` with `--json`, a bad `--choice-mode`, `--submission-mode` or `--status` value), no Admin Token, no URL, a refused URL, an unreadable `--token-file`, `--description-file`, `--body`, `--voters` or `--ca-cert`, a `--body` that is not JSON, `--voter-reference` more than once on `edit`, `--qr` when creating many Ballots, a date flag that is neither a timestamp nor a [relative date](#relative-dates) (or a `+` with nothing to be relative to), or `delete` without a terminal and without `--yes`. Nothing was sent. |
+| `2` | Usage error: from clap (unknown or conflicting flags such as `--csv` with `--json`, a bad `--choice-mode`, `--submission-mode` or `--status` value), no Admin Token, no URL, a refused URL, an unreadable `--token-file`, `--description-file`, `--body`, `--voters`, `--ca-cert`, `--client-cert` or `--client-key`, a `--client-cert` without `--client-key` (or the reverse) or a pair without a PEM certificate and key, a `--body` that is not JSON, `--voter-reference` more than once on `edit`, `--qr` when creating many Ballots, a date flag that is neither a timestamp nor a [relative date](#relative-dates) (or a `+` with nothing to be relative to), or `delete` without a terminal and without `--yes`. Nothing was sent. |
 | `3` | `404`: no live Ballot with this ID (or a wrong `--url`). |
 | `4` | `409`: the Ballot can't be edited now, or a Voter Reference is taken in the Group (or `--count` can't number on). |
 | `5` | `400`, `413`, `415` or `422`: the server refused the request's content. |
@@ -883,7 +885,7 @@ Warning: --insecure: the server's TLS certificate is not verified; anyone on the
 
 ## `completions`
 
-Prints a completion script for the whole CLI (the commands of the build, their flags, and the values of flags with fixed values) on stdout, for `bash`, `zsh`, `fish`, `elvish`, `powershell` or `nushell`. It needs no config file or database. Files and directories are completed for the flags that take a path (`--config`, `--body`, `--description-file`, `--token-file`, `--ca-cert`, the directory of `man`), URLs for `--url` where the shell supports it (zsh's `_urls`). zsh, fish, elvish, PowerShell and nushell also show each flag's help text.
+Prints a completion script for the whole CLI (the commands of the build, their flags, and the values of flags with fixed values) on stdout, for `bash`, `zsh`, `fish`, `elvish`, `powershell` or `nushell`. It needs no config file or database. Files and directories are completed for the flags that take a path (`--config`, `--body`, `--description-file`, `--token-file`, `--ca-cert`, `--client-cert`, `--client-key`, the directory of `man`), URLs for `--url` where the shell supports it (zsh's `_urls`). zsh, fish, elvish, PowerShell and nushell also show each flag's help text.
 
 ```sh
 vota completions bash > ~/.local/share/bash-completion/completions/vota

@@ -109,7 +109,14 @@ fn paths_and_urls_are_completed_as_such() {
     };
 
     assert!(line("--url").ends_with(":_urls' \\"), "{}", line("--url"));
-    for flag in ["--body", "--description-file", "--token-file", "--ca-cert"] {
+    for flag in [
+        "--body",
+        "--description-file",
+        "--token-file",
+        "--ca-cert",
+        "--client-cert",
+        "--client-key",
+    ] {
         assert!(line(flag).ends_with(":_files' \\"), "{}", line(flag));
     }
 }

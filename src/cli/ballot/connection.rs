@@ -3,7 +3,7 @@
 //! an [`UntrustedValue`]: this module reads none of it, [`answer`](super::answer)
 //! does. Knows nothing about Ballots.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use reqwest::Method;
@@ -56,6 +56,26 @@ pub(super) struct ConnectionArgs {
     /// Trust this CA certificate (PEM) on top of the system's roots.
     #[arg(long, global = true, value_name = "PEM")]
     ca_cert: Option<PathBuf>,
+    /// Present this TLS client certificate (PEM), followed by any
+    /// intermediate certificates, to a server or proxy that asks for one.
+    /// Needs --client-key.
+    #[arg(
+        long,
+        env = "VOTA_CLIENT_CERT",
+        global = true,
+        value_name = "PEM",
+        requires = "client_key"
+    )]
+    client_cert: Option<PathBuf>,
+    /// The private key (PEM: PKCS#8, SEC1 or PKCS#1) of --client-cert.
+    #[arg(
+        long,
+        env = "VOTA_CLIENT_KEY",
+        global = true,
+        value_name = "PEM",
+        requires = "client_cert"
+    )]
+    client_key: Option<PathBuf>,
     /// Don't verify the server's TLS certificate. Unsafe: anyone on the way
     /// can read the Admin Token.
     #[arg(long, global = true)]
@@ -116,6 +136,12 @@ impl ConnectionArgs {
             }
             None => Vec::new(),
         };
+        // Read and parsed for an `http://` URL too, so a wrong path fails
+        // the same way everywhere; only TLS presents it.
+        let identity = match (&self.client_cert, &self.client_key) {
+            (Some(cert), Some(key)) => Some(client_identity(cert, key)?),
+            _ => None,
+        };
         if self.insecure {
             eprintln!(
                 "Warning: --insecure: the server's TLS certificate is not verified; \
@@ -127,10 +153,14 @@ impl ConnectionArgs {
             // no CA store is loaded, and a host without one works too.
             builder.tls_certs_only(Vec::new())
         } else {
-            builder
+            let builder = builder
                 .https_only(true)
                 .tls_certs_merge(extra_roots)
-                .tls_danger_accept_invalid_certs(self.insecure)
+                .tls_danger_accept_invalid_certs(self.insecure);
+            match identity {
+                Some(identity) => builder.identity(identity),
+                None => builder,
+            }
         };
         let http = builder
             .build()
@@ -144,6 +174,28 @@ impl ConnectionArgs {
             authorization,
         })
     }
+}
+
+/// The TLS client identity from `--client-cert` and `--client-key`, or a
+/// usage error (exit 2) for an unreadable file or one without a PEM
+/// certificate or key. The error never quotes the files: one holds a
+/// private key.
+fn client_identity(cert: &Path, key: &Path) -> Result<reqwest::Identity, Failure> {
+    let read = |path: &Path, flag: &str| {
+        std::fs::read(path).map_err(|error| {
+            Failure::usage(format!("can't read {flag} {}: {error}", path.display()))
+        })
+    };
+    let mut pem = read(cert, "--client-cert")?;
+    pem.push(b'\n');
+    pem.extend(read(key, "--client-key")?);
+    reqwest::Identity::from_pem(&pem).map_err(|_| {
+        Failure::usage(format!(
+            "--client-cert {} and --client-key {}: need a PEM certificate and a PEM private key",
+            cert.display(),
+            key.display()
+        ))
+    })
 }
 
 /// The base URL with a trailing slash. Refused (exit 2): none at all, one

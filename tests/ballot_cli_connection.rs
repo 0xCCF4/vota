@@ -472,6 +472,120 @@ fn an_unreadable_ca_certificate_is_a_usage_error() {
     }
 }
 
+// --- TLS client certificate ---
+
+/// A throwaway self-signed P-256 certificate and its PKCS#8 key, test only.
+const TEST_CLIENT_CERT: &str = "-----BEGIN CERTIFICATE-----
+MIIBjTCCATOgAwIBAgIUV55hGAGo6r37M9/j/zdIWOj0sIMwCgYIKoZIzj0EAwIw
+GzEZMBcGA1UEAwwQdm90YS10ZXN0LWNsaWVudDAgFw0yNjEyMjgxNTA4MDJaGA8y
+MTI2MTIwNDE1MDgwMlowGzEZMBcGA1UEAwwQdm90YS10ZXN0LWNsaWVudDBZMBMG
+ByqGSM49AgEGCCqGSM49AwEHA0IABFo1mgGdc+Kd/egcpZvvcTn2E7czyUdXiEOP
+V3UfHX3QAE3oAp4SKmwigAWYw9BFC/M0qYCpqfDvJvaKnxUB3cKjUzBRMB0GA1Ud
+DgQWBBQcUqr4YqcMWIZ9C1x0mlZKXf3ZQTAfBgNVHSMEGDAWgBQcUqr4YqcMWIZ9
+C1x0mlZKXf3ZQTAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCICVc
+KTCoF7yosDcVnpnFuD0MyTGgPogfEUjdu9/7YnL+AiEAveDAux4av1OQhM3awJiU
+3Mz/vtfsjO0C6onnivOcPkY=
+-----END CERTIFICATE-----
+";
+const TEST_CLIENT_KEY: &str = "-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg6BTARJ5YDZtChcaX
+yPK7GGQcnt4U8+rRltl2qIyxZ0ehRANCAARaNZoBnXPinf3oHKWb73E59hO3M8lH
+V4hDj1d1Hx190ABN6AKeEipsIoAFmMPQRQvzNKmAqanw7yb2ip8VAd3C
+-----END PRIVATE KEY-----
+";
+
+/// Writes a certificate file and a key file into a new temporary
+/// directory, returned with it so the files live as long as it does.
+fn client_identity_files(
+    cert: &str,
+    key: &str,
+) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let (cert_path, key_path) = (
+        dir.path().join("client.pem"),
+        dir.path().join("client-key.pem"),
+    );
+    std::fs::write(&cert_path, cert).unwrap();
+    std::fs::write(&key_path, key).unwrap();
+    (dir, cert_path, key_path)
+}
+
+#[test]
+fn a_client_certificate_and_key_are_accepted_by_flag_and_by_env() {
+    let admin = Admin::start();
+    let (_dir, cert, key) = client_identity_files(TEST_CLIENT_CERT, TEST_CLIENT_KEY);
+
+    let by_flag = admin
+        .ballot()
+        .arg("list")
+        .arg("--client-cert")
+        .arg(&cert)
+        .arg("--client-key")
+        .arg(&key)
+        .output()
+        .unwrap();
+    let by_env = admin
+        .ballot()
+        .arg("list")
+        .env("VOTA_CLIENT_CERT", &cert)
+        .env("VOTA_CLIENT_KEY", &key)
+        .output()
+        .unwrap();
+
+    assert!(by_flag.status.success(), "{by_flag:?}");
+    assert!(by_env.status.success(), "{by_env:?}");
+}
+
+#[test]
+fn a_client_certificate_without_its_key_is_a_usage_error() {
+    let admin = Admin::start();
+    let (_dir, cert, key) = client_identity_files(TEST_CLIENT_CERT, TEST_CLIENT_KEY);
+
+    for (flag, path) in [("--client-cert", &cert), ("--client-key", &key)] {
+        let output = admin
+            .ballot()
+            .arg("list")
+            .arg(flag)
+            .arg(path)
+            .output()
+            .unwrap();
+
+        assert_eq!(exit_code(&output), 2, "{flag}: {output:?}");
+    }
+}
+
+#[test]
+fn an_unreadable_or_invalid_client_identity_is_a_usage_error_that_quotes_no_key() {
+    let admin = Admin::start();
+    let not_pem = client_identity_files("not a certificate", "not a key");
+    let no_key = client_identity_files(TEST_CLIENT_CERT, TEST_CLIENT_CERT);
+    let key_only = client_identity_files(TEST_CLIENT_KEY, TEST_CLIENT_KEY);
+    let missing = std::path::PathBuf::from("/nonexistent/client.pem");
+
+    for (cert, key) in [
+        (&not_pem.1, &not_pem.2),
+        (&no_key.1, &no_key.2),
+        (&key_only.1, &key_only.2),
+        (&missing, &missing),
+    ] {
+        let output = admin
+            .ballot()
+            .arg("list")
+            .arg("--client-cert")
+            .arg(cert)
+            .arg("--client-key")
+            .arg(key)
+            .output()
+            .unwrap();
+
+        assert_eq!(exit_code(&output), 2, "{cert:?}: {output:?}");
+        assert!(
+            !texts(&output).1.contains("PRIVATE KEY"),
+            "{cert:?}: {output:?}"
+        );
+    }
+}
+
 // --- Exit codes and errors from the server ---
 
 #[test]
